@@ -4,13 +4,16 @@ func _initialize():
 
 func play(g):
 	g.go(3)
-	for i in 3000:
-		if g.speed>=g.limit()*.87:
-			g.shift_up()
-		g.drive(1./60,true,false)
-		if g.meters>=400: break
-	assert(g.meters>=400)
-	return g.elapsed
+	var r=g.bay
+	for i in 6000:
+		var aim=r.at(r.distance+maxf(7,r.speed*.47))-r.car.position
+		var angle=(-r.car.basis.z).signed_angle_to(aim.normalized(),Vector3.UP)
+		var corner=r.forward(r.distance).dot(r.forward(r.distance+24))
+		r.drive(1./60,true,r.speed>31 and corner<.82,clampf(angle*4,-1,1),false,corner>.97)
+		if r.done: break
+	print(r.distance," / ",r.length_m," rival ",r.rival_distance)
+	assert(r.done)
+	return r.elapsed
 
 func go():
 	var path="user://test_%d.cfg"%Time.get_ticks_usec()
@@ -53,9 +56,9 @@ func go():
 	g.fitted=[5,5,5,5]
 	var fast=play(g)
 	print("base ",slow," upgraded ",fast)
-	assert(fast<slow and fast<=14)
-	assert(g.money==621 and g.best==fast)
-	g.drive(.1,true,false)
+	assert(fast<slow and fast<45)
+	assert(g.money==621 and g.circuit_best==fast)
+	g.bay.drive(.1,true,false,0,false,false)
 	assert(g.money==621)
 	DirAccess.remove_absolute(path)
 	g.queue_free()

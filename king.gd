@@ -3,7 +3,6 @@ extends Control
 const CARS = preload("res://cars.png")
 const PARTS = preload("res://parts.png")
 const YARD = preload("res://yard.png")
-const TRACK = preload("res://track.png")
 const CUT = [Rect2(125,22,1005,413),Rect2(35,435,1186,437),Rect2(10,876,1234,378)]
 const NAMES = ["민트  73","더스트  250","블레이즈  GT"]
 const SERIES = ["도심형 경차","작업용 픽업","클래식 머슬카"]
@@ -33,20 +32,9 @@ var page = 0
 var best = 0.0
 var memo = ""
 var save_failed = false
-var speed = 0.0
-var meters = 0.0
-var elapsed = 0.0
-var gear = 1
-var penalty = 0.0
-var boost = 0.0
-var rolling = false
-var road = []
-var wheels = []
+var circuit_best=0.0
 const PAPER = Color("f4e6c6")
 const RUST = Color("ac401e")
-var revs = []
-var readouts = []
-var hint
 var motor := AudioStreamPlayer.new()
 var rng := RandomNumberGenerator.new()
 
@@ -94,6 +82,7 @@ func save():
 	var cfg = ConfigFile.new()
 	for field in FIELDS:
 		cfg.set_value("career",field,get(field))
+	cfg.set_value("career","circuit_best",circuit_best)
 	save_failed = cfg.save(storage+".tmp")!=OK
 	if not save_failed:
 		save_failed = DirAccess.rename_absolute(ProjectSettings.globalize_path(storage+".tmp"),ProjectSettings.globalize_path(storage))!=OK
@@ -107,6 +96,7 @@ func restore():
 			return false
 	for field in FIELDS:
 		set(field,cfg.get_value("career",field))
+	circuit_best=cfg.get_value("career","circuit_best",0.)
 	return true
 
 func refresh():
@@ -210,7 +200,7 @@ func show_page():
 		bay=null
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	motor.stop()
-	rolling=false
+
 	for child in ui.get_children():
 		ui.remove_child(child)
 		child.queue_free()
@@ -220,7 +210,9 @@ func show_page():
 		add_child(bay)
 		return
 	if page==3:
-		track()
+		bay=preload("res://circuit.gd").new()
+		bay.game=self
+		add_child(bay)
 		return
 	picture(YARD,Rect2(),0,0,1280,720)
 	panel(0,0,1280,77,INK,0)
@@ -228,7 +220,7 @@ func show_page():
 	panel(0,74,1280,4,GOLD,0)
 	for i in 4:
 		var x=279+i*149
-		var tab=btn(["폐차 경매","분해 작업","내 차고","400m 주행"][i],x,11,144,52,go.bind(i),page==i)
+		var tab=btn(["폐차 경매","분해 작업","내 차고","서킷 경주"][i],x,11,144,52,go.bind(i),page==i)
 		tab.add_theme_stylebox_override("normal",style(Color("393732") if page==i else INK,2))
 		tab.add_theme_color_override("font_color",GOLD if page==i else PAPER)
 		tab.add_theme_color_override("font_hover_color",INK if page==i else PAPER)
@@ -281,7 +273,7 @@ func auction():
 	label("$ %d"%offer[0],990,355,219,63,39,RUST,true,2)
 	var busy=donor>=0
 	if not busy and offer[0]>money:
-		memo="자금 부족   ·   400m 주행으로 상금을 벌거나 다른 차에 입찰하세요."
+		memo="자금 부족   ·   서킷 경주로 상금을 벌거나 다른 차에 입찰하세요."
 	btn("분해 작업 계속" if busy else "입찰하기     /     $20 단위",856,436,360,64,go.bind(1) if busy else bid,true,busy or offer[0]<=money)
 	deck(560)
 	for i in 3:
@@ -364,7 +356,7 @@ func garage():
 		icon(part,950,166,155)
 		label(GRADES[g]+" "+TYPES[part],820,320,420,46,24,Color(COLORS[g]),true,1)
 		label("최고 등급 장착  /  최저 등급 판매",819,355,420,31,16,SOFT,false,1)
-		var bonus=["출력 +54마력 · 중량 +19kg","출발 접지력 증가","출력 +26마력","가속 시 접지력 증가"][part]
+		var bonus=["출력 +54마력 · 중량 +19kg","코너 접지력 증가","출력 +26마력","조향 반응 향상"][part]
 		label("등급당 "+bonus,819,390,420,31,16,GREEN,false,1)
 		btn("교체 장착",834,439,178,63,equip,true)
 		btn("판매  $%d"%value(part,stock[part][0]),1024,439,194,63,sell)
@@ -415,146 +407,3 @@ func power():
 	return [64,120,175][chassis]+(fitted[0]-1)*54+(fitted[2]-1)*26
 func weight():
 	return [780,1810,1390][chassis]+fitted[0]*19
-
-var rival_nodes={}
-var rival_wheels=[]
-var progress_me
-var progress_enemy
-var gap_label
-
-func race_car(id,front,bottom,scale_factor,spinners):
-	var w=scale_factor*[444.,534.,545.][id]
-	var sprite=car(id,front-w,bottom,w)
-	var ratio=w/CUT[id].size.x
-	var hubs=[[334,950,347,173],[341,1008,772,192],[296,1026,1161,187]][id]
-	for i in 2:
-		var center=sprite.position+(Vector2(hubs[i],hubs[2])-CUT[id].position)*ratio
-		var size=hubs[3]*ratio
-		var wheel=picture(PARTS,Rect2(694,58,505,515),center.x-size/2,center.y-size/2,size,size)
-		wheel.pivot_offset=Vector2.ONE*size/2
-		spinners.append(wheel)
-
-func track():
-	speed=0.
-	meters=0.
-	elapsed=0.
-	gear=1
-	penalty=0.
-	boost=0.
-	road.clear()
-	wheels.clear()
-	for i in 2:
-		var scenery=picture(TRACK,Rect2(),1280*i,0,1280,720)
-		scenery.flip_h=i==1
-		road.append(scenery)
-	rival_wheels.clear()
-	var start=ui.get_child_count()
-	race_car((chassis+2)%3,620,461,.79,rival_wheels)
-	rival_nodes={}
-	for j in range(start,ui.get_child_count()):
-		var item=ui.get_child(j)
-		rival_nodes[item]=item.position.x
-	race_car(chassis,620,572,1.,wheels)
-	panel(32,109,304,74,INK,3)
-	gap_label=label("라이벌    /    14.00초",47,114,277,31,17,PAPER,true)
-	panel(48,152,270,4,SOFT,0)
-	progress_enemy=panel(48,149,8,10,RUST,0)
-	progress_me=panel(48,161,8,10,GOLD,0)
-	panel(0,0,1280,88,INK,0)
-	panel(0,85,1280,4,GOLD,0)
-	label("400 M    /    드래그",32,15,320,56,23,GOLD,true)
-	label("목표   14.00초     ·     최고 기록   "+("%.2f초"%best if best else "없음"),345,15,628,56,19,Color.WHITE,true,1)
-	btn("차고 복귀   Esc",1065,17,184,53,go.bind(2))
-	deck(577)
-	readouts.clear()
-	revs.clear()
-	for i in 5:
-		var x=[32,226,379,614,858][i]
-		label(["속도   km/h","기어","거리   /  400 m","주행 시간","보유금"][i],x,594,190,24,14,SOFT,true)
-		readouts.append(label("",x,615,197,46,30,GOLD if i==1 else PAPER,true))
-	for j in 16:
-		revs.append(panel(1050+j*12,609,8,40,SOFT,1))
-	hint=label("",35,656,1200,40,18,GREEN,true)
-	instruments()
-
-func limit():
-	return [0,14,25,38,54,82][gear]
-
-func instruments():
-	var values=["%03d"%(speed*3.6),"%d단"%gear,"%03d m"%meters,"%.2f 초"%elapsed,"$ %d"%money]
-	for i in 5: readouts[i].text=values[i]
-	for i in 16:
-		revs[i].modulate=(GREEN if i>=13 else GOLD) if speed/limit()*16>i else Color("575958")
-	var tip="W 또는 ↑ 가속     S 감속     Space 기어 올리기     ·     초록 신호에 맞춰 변속하세요"
-	if penalty>0: tip="너무 빠른 변속   ·   가속 손실"
-	elif boost>0: tip="완벽한 변속!   ·   가속 보너스"
-	elif speed>=limit()*.84 and gear<5: tip="지금 변속!    SPACE"
-	hint.text=tip
-
-func shift_up():
-	if gear==5 or penalty>0 or speed<3 or meters>=400: return
-	if speed>=limit()*.84:
-		boost=.65
-		ping(880)
-	else:
-		boost=0.0
-		penalty=1.1
-		ping(135)
-	gear+=1
-
-func _input(event):
-	if page!=3 or not event is InputEventKey or not event.pressed or event.echo: return
-	match event.physical_keycode:
-		KEY_SPACE: shift_up()
-		KEY_ESCAPE: go(2)
-
-func _physics_process(dt):
-	if page!=3 or meters>=400: return
-	drive(dt,Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP),Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
-
-func drive(dt,gas,brake):
-	if meters>=400: return
-	if not rolling:
-		if not gas: return
-		rolling=true
-		motor.play()
-	elapsed+=dt
-	boost=maxf(0,boost-dt)
-	penalty=maxf(0,penalty-dt)
-	var grip=4.6+fitted[1]*.95+fitted[3]*.46
-	var thrust=power()*620.0/(weight()*maxf(speed,9))
-	var acc=minf(grip,thrust)
-	if boost>0: acc*=1.35
-	if penalty>0: acc*=.19
-	speed=clampf(speed+dt*((acc if gas else -1.9)-.00046*speed*speed-(11 if brake else 0)),0,limit())
-	meters+=speed*dt
-	motor.pitch_scale=.65+speed/limit()*1.85
-	var rival_m=400.*pow(elapsed/14.,1.62)
-	var gap=meters-rival_m
-	progress_me.position.x=48+262*minf(1,meters/400.)
-	progress_enemy.position.x=48+262*minf(1,rival_m/400.)
-	gap_label.text="라이벌 완주   /   14.00초" if elapsed>=14 else "라이벌    /    %.1f m %s"%[abs(gap),"앞서는 중" if gap>=0 else "뒤처짐"]
-	for item in rival_nodes:
-		item.position.x=rival_nodes[item]-gap*14.
-	for wheel in rival_wheels:
-		wheel.rotation=rival_m/.33
-	for wheel in wheels:
-		wheel.rotation+=speed*dt/.33
-	for i in 2:
-		road[i].position.x=fposmod(i*1280-meters*12+1280,2560)-1280
-	instruments()
-	if meters>=400:
-		meters=400
-		motor.stop()
-		var record=best==0 or elapsed<best
-		if record: best=elapsed
-		var prize=200 if elapsed<=14 else 100 if elapsed<=18 else 55
-		money+=prize
-		save()
-		instruments()
-		board(683,163,543,298)
-		label("폐차왕 달성!" if elapsed<=14 else "개인 신기록" if record else "완주",716,186,451,49,26,GOLD,true)
-		label("%.2f 초     + $%d"%[elapsed,prize],716,242,485,75,39,Color.WHITE,true)
-		btn("다시 도전",716,349,229,69,go.bind(3),true)
-		btn("차고로",958,349,232,69,go.bind(2))
-		hint.text="저장 실패" if save_failed else "기록과 상금이 저장됐습니다."
