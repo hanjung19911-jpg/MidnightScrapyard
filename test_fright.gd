@@ -22,6 +22,10 @@ func go():
 		assert(h.mode==6)
 		g._input(key(KEY_1+i))
 		assert(h.mode==i and h.cam.current)
+		assert(h.actor.fingers.size()==(80 if i==3 else 10))
+		for digit in h.actor.fingers:
+			assert(digit[0].size()==(2 if digit[1]==4 else 3))
+		assert(h.actor.robe.material_override.albedo_texture != null)
 		g._input(key(KEY_E))
 		for k in 210:
 			h.tick(.05)

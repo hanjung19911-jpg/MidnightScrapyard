@@ -180,9 +180,9 @@ func start(which):
 				view(Vector3(3.05,1.46,-.52),Vector3(0,1.29,-.52))
 			for s in [-1,1]:
 				for j in 7:
-					var palm = actor.hand(set_root,Vector3(s*.84,1.15+.11*(j%2),(-.78+j*.112 if van else -.63+j*.216)*yard.length_factor),s)
+					var palm = actor.hand(set_root,Vector3(s*.84,1.13+.09*(j%2),(-.78+j*.112 if van else -.63+j*.216)*yard.length_factor),s)
 					palm.rotation = Vector3(0,s*PI/2,sin(j)*.48)
-					palm.scale *= .76
+					palm.scale *= .93
 					palm.hide()
 					palms.append(palm)
 			say("빈 차다. 확실히 확인했다.     /     E   압축")
@@ -360,8 +360,10 @@ func tick(dt):
 		return
 	var before = time
 	time+=dt
-	if actor.visible:
+	if actor.visible or mode==3:
 		actor.pose(time,yard.eye.global_position if mode==4 and stage==1 else cam.position,mode==1,stage>=2)
+		if mode==2 and stage==2:
+			actor.at_window(time)
 	if mode==4:
 		run_chase(dt)
 		return
@@ -402,7 +404,7 @@ func tick(dt):
 				cue(actor.position,1)
 				stage=2
 				say("창문은 안쪽에서 잠겨 있다.")
-			cam.fov=56-24*smoothstep(1.19,1.58,time)
+			cam.fov=56-15*smoothstep(1.19,1.58,time)
 		3:
 			yard.press.position.y=3.4-.8*smoothstep(0.,1.2,time)
 			if stage==1 and time>1.16:
