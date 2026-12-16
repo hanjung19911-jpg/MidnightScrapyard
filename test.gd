@@ -30,6 +30,8 @@ func run():
 			await physics_frame
 			assert(game.target == 7)
 			game.interact()
+			if game.fright.mode>=0:
+				game.fright.finish()
 		assert(game.sold == 2)
 		game.player.position = Vector3(3.4,0,4.3)
 		await physics_frame

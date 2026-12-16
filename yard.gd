@@ -46,6 +46,8 @@ func box(parent, pos, size, color, solid=false, glow=false, moving=false):
 		m.add_child(body)
 	return m
 
+var fright := preload("res://fright.gd").new()
+
 func _ready():
 	journal.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -126,6 +128,8 @@ func _ready():
 		label.add_theme_constant_override("outline_size",6)
 	overlay(layer)
 	setup_menu(layer,font)
+	add_child(fright)
+	fright.setup(self,font)
 	arrive()
 
 func arrive():
@@ -191,6 +195,8 @@ func sound(freq, duration):
 	audio.play()
 
 func _input(e):
+	if fright.key(e):
+		return
 	if e is InputEventKey and e.pressed and not e.echo and browse(e.physical_keycode):
 		return
 	if menu.visible:
@@ -213,6 +219,9 @@ func _input(e):
 			KEY_E: interact()
 
 func _physics_process(_delta):
+	if fright.mode >= 0:
+		fright.tick(_delta)
+		return
 	if menu.visible:
 		return
 	note_time -= _delta
@@ -276,7 +285,7 @@ func _physics_process(_delta):
 		tip = "…"
 	else:
 		tip = state+"\n근무 수입  $%d    /    N 다음 근무    ·    Tab 차량 선택    ·    R 근무 재시작" % cash
-	hud.text = "%02d일차   /   %s    $ %03d    ·    Tab 차량 선택\n%s     %d / 3     ·     부품 판매 %d개 (최소 2개)" % [int(first/3)+1,["18:40","21:15","00:03"][shift],cash,spec[0],shift+1,sold]
+	hud.text = "%02d일차   /   %s    $ %03d    ·    Tab 차량 선택    H 심야 기록\n%s     %d / 3     ·     부품 판매 %d개 (최소 2개)" % [int(first/3)+1,["18:40","21:15","00:03"][shift],cash,spec[0],shift+1,sold]
 	hud.text += "\n수집  %d / %d" % [collection.size(),FLEET.size()]
 	if journal.status:
 		hud.text += "\n" + journal.status
@@ -559,6 +568,8 @@ func release(kind):
 		cash += held.get_meta("value",spec[4])
 		sound(880,.25)
 	held = null
+	if kind == 2 and sold == 1 and shift == 2:
+		fright.start(int(first/3)%6)
 
 func wind():
 	var audio := AudioStreamPlayer.new()
