@@ -1,7 +1,7 @@
 config_version=5
 [application]
-config/name="심야 폐차장"
-run/main_scene="res://yard.tscn"
+config/name="Scrap King"
+run/main_scene="res://king.tscn"
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720

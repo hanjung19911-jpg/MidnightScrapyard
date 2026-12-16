@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c6m22eya8sgpc"
-path="res://.godot/imported/linen.png-6c78cbfc57f5d3b9888076b0e38403d0.ctex"
+uid="uid://berq867yf6xak"
+path="res://.godot/imported/cars.png-b7579a908b83d3cb8e53ff5da9731ec5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://linen.png"
-dest_files=["res://.godot/imported/linen.png-6c78cbfc57f5d3b9888076b0e38403d0.ctex"]
+source_file="res://cars.png"
+dest_files=["res://.godot/imported/cars.png-b7579a908b83d3cb8e53ff5da9731ec5.ctex"]
 
 [params]
 
