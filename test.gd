@@ -34,5 +34,6 @@ func run():
 	while game.state == "busy":
 		await process_frame
 	assert(game.cash == 510 and "압축 완료" in game.state)
+	await create_timer(0.75).timeout
 	print("PASS")
 	quit()
