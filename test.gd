@@ -12,6 +12,22 @@ func run():
 			await physics_frame
 			assert(game.target in range(4))
 			game.interact()
+			await create_timer(.52).timeout
+			var wheel = game.loose[0]
+			assert(wheel.position.y < .54)
+			game.eye.look_at(wheel.position)
+			await physics_frame
+			await physics_frame
+			assert(game.target == 10)
+			game.interact()
+			assert(game.held == wheel)
+			game.player.position = game.depot + Vector3(0,0,1.5)
+			wheel.position = game.player.position + Vector3.UP
+			game.eye.look_at(game.depot+Vector3.UP)
+			await physics_frame
+			await physics_frame
+			assert(game.target == 7)
+			game.interact()
 		assert(game.sold == 2)
 		game.player.position = Vector3(3.4,0,4.3)
 		await physics_frame
@@ -35,5 +51,7 @@ func run():
 		await process_frame
 	assert(game.cash == 510 and "압축 완료" in game.state)
 	await create_timer(0.75).timeout
+	game.queue_free()
+	await create_timer(.25).timeout
 	print("PASS")
 	quit()
