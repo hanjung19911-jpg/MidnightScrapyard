@@ -91,7 +91,9 @@ func _ready():
 	lamp.light_color = Color("ffc589")
 	lamp.omni_range = 7
 	lamp.light_energy = 1.65
-	box(self,Vector3(0,0.75,0),Vector3(2.25,1.5,4.6),ink,true).visible = false
+	var blocker = box(self,Vector3(0,0.75,0),Vector3(2.25,1.5,4.6),ink,true)
+	blocker.hide()
+	chassis_shape = blocker.get_child(0).get_child(0).shape
 	add_child(car)
 	add_child(player)
 	player.position = Vector3(1.45,0.05,7)
@@ -122,6 +124,7 @@ func _ready():
 		label.add_theme_color_override("font_outline_color",Color.BLACK)
 		label.add_theme_constant_override("outline_size",6)
 	overlay(layer)
+	setup_menu(layer,font)
 	arrive()
 
 func arrive():
@@ -130,13 +133,26 @@ func arrive():
 	tires.clear()
 	sold = 0
 	car.scale = Vector3.ONE
-	var paint = [Color("a74128"),Color("287078"),Color("ded2b5")][shift]
+	var id = first+shift
+	spec = FLEET[id]
+	found = false
+	note_time = 0
+	target = -1
+	var paint = Color(spec[1])
 	frame(car,paint,shift)
+	equipment(id,paint)
+	length_factor = {3:.81,6:.95,8:1.095,11:1.065,14:1.06,19:1.055}.get(id,1.0)
+	chassis_shape.size.z = 4.6*length_factor
+	for piece in car.get_children():
+		piece.position.z *= length_factor
+		piece.transform.basis = piece.transform.basis.scaled(Vector3(1,1,length_factor))
+	build_module(id)
+	price_sign.text = "$ %d   /   EA" % spec[4]
 	for s in [-1,1]:
 		for z in [-1.42,1.42]:
 			var wheel := Node3D.new()
 			car.add_child(wheel)
-			wheel.position = Vector3(s*1.02,0.39,z)
+			wheel.position = Vector3(s*1.02,0.39,z*length_factor)
 			tires.append(wheel)
 			rim(wheel,s)
 	var sky = [Color("bc886d"),Color("815e71"),Color("172337")][shift]
@@ -174,6 +190,10 @@ func sound(freq, duration):
 	audio.play()
 
 func _input(e):
+	if e is InputEventKey and e.pressed and not e.echo and browse(e.physical_keycode):
+		return
+	if menu.visible:
+		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		player.rotate_y(-e.relative.x*0.002)
 		eye.rotation.x = clampf(eye.rotation.x-e.relative.y*0.002,-1.45,1.45)
@@ -189,13 +209,16 @@ func _input(e):
 			KEY_E: interact()
 
 func _physics_process(_delta):
+	if menu.visible:
+		return
+	note_time -= _delta
 	var move := Vector3(Input.get_axis("ui_left","ui_right"),0,Input.get_axis("ui_up","ui_down"))
 	move.x += int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A))
 	move.z += int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))
 	player.velocity = player.basis*move.normalized()*4 + Vector3.DOWN
 	player.move_and_slide()
 	target = -1
-	var tip := "차 옆에서 바퀴를 바라보세요   •   E 분리   /   F 손전등"
+	var tip := "차 옆에서 휠 분리  ·  앞쪽에서 특수 부품 분리  /  F 손전등"
 	if sold >= 2:
 		tip = "오른쪽 노란 조작대로 이동   /   남은 바퀴도 판매 가능"
 	var p := player.position
@@ -208,11 +231,19 @@ func _physics_process(_delta):
 			if wheel.visible and p.x*wheel.position.x > 1.15 and offset.length()<2.6 and offset.normalized().dot(-eye.global_basis.z)>0.83:
 				target = i
 				tip = "[ E ]   휠 분리"
+		if module and p.distance_to(Vector3(0,0,-2.55))<1.6:
+			target = 8
+			tip = "[ E ]   %s 분리   $%d" % [spec[5],spec[6]]
+		if relic.visible and p.distance_to(Vector3(0,0,2.5))<1.6:
+			target = 9
+			tip = "[ E ]   뒷면에 나타난 상자 조사"
+		elif relic.visible and target == -1:
+			tip = "차량 뒤에 작은 상자가 나타났다."
 		for i in loose.size():
 			var delta_pos = loose[i].position-eye.global_position
 			if delta_pos.length()<2.8 and delta_pos.normalized().dot(-eye.global_basis.z)>.78:
 				target = 10+i
-				tip = "[ E ]   휠 집기"
+				tip = "[ E ]   %s 집기" % loose[i].get_meta("title","휠")
 		if held:
 			var goal = eye.global_position - eye.global_basis.z*1.35 + Vector3.DOWN*.29
 			held.linear_velocity = ((goal-held.position)*12).limit_length(9)
@@ -221,14 +252,14 @@ func _physics_process(_delta):
 			tip = "왼쪽 초록색 매입대로 이동   /   E 놓기   /   우클릭 던지기"
 			if p.distance_to(depot)<2.3 and held.position.distance_to(depot)<3.6:
 				target = 7
-				tip = "[ E ]   매입대에 판매   + $35"
+				tip = "[ E ]   %s 판매   + $%d" % [held.get_meta("title","휠"),held.get_meta("value",spec[4])]
 			elif held.position.distance_to(goal)>2.5:
 				release(0)
 		elif sold >= 2 and p.distance_to(Vector3(3.4,0,3))<2:
 			target = 4
 			tip = "[ E ]   압축기 가동    + $100"
-	elif sold<2 and loose.size() and target == -1:
-			tip = "바닥의 휠을 바라보고 E로 집으세요"
+		elif loose.size() and target == -1 and not relic.visible:
+			tip = "바닥의 부품을 바라보고 E로 집으세요"
 	elif state == "knock":
 		tip = "트렁크 안에서 세 번의 노크가 들렸다.\n뒤 번호판 쪽으로 가서 확인하거나 조작대에서 압축하세요."
 		if p.distance_to(Vector3(0,0,2.4))<1.55:
@@ -240,9 +271,9 @@ func _physics_process(_delta):
 	elif state == "busy":
 		tip = "…"
 	else:
-		tip = state+"\n근무 수입  $%d     /     R  다시 시작" % cash
-	hud.text = "심야 폐차장     /     %s       $ %03d\n차량  %d / 3     ·     휠 판매  %d개  (최소 2개)" % [["18:40","21:15","00:03"][shift],cash,shift+1,sold]
-	prompt.text = tip
+		tip = state+"\n근무 수입  $%d    /    N 다음 근무    ·    Tab 차량 선택    ·    R 초기화" % cash
+	hud.text = "%02d일차   /   %s    $ %03d    ·    Tab 차량 선택\n%s     %d / 3     ·     부품 판매 %d개 (최소 2개)" % [int(first/3)+1,["18:40","21:15","00:03"][shift],cash,spec[0],shift+1,sold]
+	prompt.text = note if note_time > 0 and state == "work" else tip
 	prompt.reset_size()
 	prompt.position = (prompt.get_parent().get_viewport().get_visible_rect().size - prompt.size)*Vector2(.5,1) - Vector2(0,40)
 
@@ -252,13 +283,17 @@ func interact():
 	if state == "work" and action in range(4):
 		detach(action)
 		sound(620,0.25)
+	elif action == 8 and module:
+		salvage_module()
+	elif action == 9 and relic.visible:
+		discover()
 	elif action >= 10:
 		pickup(loose[action-10])
 	elif action in [6,7]:
 		release(2 if action == 7 else 0)
 	elif action == 5 and state == "knock":
 		sound(145,0.6)
-		state = "트렁크에 내일 날짜의 근무일지가 있다.\n마지막 줄에 내 서명이 보인다."
+		state = "%s 발견\n%s" % [spec[7],spec[8]] if first else "트렁크에 내일 날짜의 근무일지가 있다.\n마지막 줄에 내 서명이 보인다."
 	elif action == 4 and state in ["work","knock"]:
 		var warn := shift == 2 and state == "work"
 		state = "busy"
@@ -358,19 +393,20 @@ func rim(wheel,s):
 
 func frame(parent,paint,model):
 	var active = parent == car
-	var back = [.69,1.13,.41][model]
-	var high = [1.47,1.58,1.36][model]
+	var back = spec[3] if active else [.69,1.13,.41][model]
+	var end = .48 if active and first+shift in [5,19] else 1.61
+	var high = spec[2] if active else [1.47,1.58,1.36][model]
 	var chrome := Color("89908c")
 	var rubber := Color("10151a")
 	shell(parent,[[-2.27,.78,.46,.72],[-2.18,.93,.36,.83],[-1.9,1,.31,.91],[-1.22,1.01,.29,.96],[-.65,1,.28,.97],[.8,1,.28,1],[1.42,1.015,.3,1.025],[2.07,.99,.35,1.01],[2.24,.91,.4,.93]],paint)
-	var glass = shell(parent,[[-1.26,.915,.925,.959],[-.53,.824,.94,high-.045],[-.31,.816,.95,high],[back,.814,.96,high],[back+.16,.82,.96,high-.044],[1.61,.91,.96,1.026]],Color("15212b"))
+	var glass = shell(parent,[[-1.26,.915,.925,.959],[-.53,.824,.94,high-.045],[-.31,.816,.95,high],[back,.814,.96,high],[back+.16,.82,.96,high-.044],[end,.91,.96,1.026]],Color("15212b"))
 	glass.material_override = preload("res://glass.tres")
 	shell(parent,[[-.57,.747,high-.057,high-.04],[-.28,.76,high-.025,high+.022],[back-.08,.76,high-.023,high+.023],[back+.2,.74,high-.058,high-.04]],paint)
 	for s in [-1,1]:
 		rod(parent,Vector3(.915*s,.96,-1.26),Vector3(.758*s,high-.015,-.51),.058,paint)
-		rod(parent,Vector3(.76*s,high-.035,back+.14),Vector3(.897*s,1,1.56),.116,paint)
+		rod(parent,Vector3(.76*s,high-.035,back+.14),Vector3(.897*s,1,end-.05),.116,paint)
 		rod(parent,Vector3(.91*s,.95,.18),Vector3(.79*s,high,.18),.075,rubber)
-		rod(parent,Vector3(.923*s,.965,-1.23),Vector3(.92*s,1,1.55),.028,chrome)
+		rod(parent,Vector3(.923*s,.965,-1.23),Vector3(.92*s,1,end-.06),.028,chrome)
 		box(parent,Vector3(s*1.006,.521,0),Vector3(.026,.052,1.94),rubber)
 		box(parent,Vector3(s*.977,.319,0),Vector3(.093,.084,1.97),rubber)
 		for z in [.08,.91]:
@@ -394,7 +430,7 @@ func frame(parent,paint,model):
 		box(parent,Vector3(s*.62,.786,2.267),Vector3(.511,.101,.024),Color("631819"),false,active)
 		if not active:
 			continue
-		for z in [-.91,.19,.98]:
+		for z in ([-.91,.19] if end<1 else [-.91,.19,.98]):
 			rod(parent,Vector3(s*1.014,.35,z),Vector3(s*1.015,.906,z),.013,rubber)
 		rod(parent,Vector3(.89*s,1,-.88),Vector3(1.09*s,1.065,-.88),.045,rubber)
 		box(parent,Vector3(1.12*s,1.081,-.88),Vector3(.196,.107,.123),paint).rotation.y = s*.21
@@ -511,7 +547,7 @@ func release(kind):
 		loose.erase(held)
 		held.queue_free()
 		sold += 1
-		cash += 35
+		cash += held.get_meta("value",spec[4])
 		sound(880,.25)
 	held = null
 
@@ -626,7 +662,7 @@ func workshop():
 	box(self,depot+Vector3(0,1.39,-.51),Vector3(.083,.78,.09),steel)
 	box(self,depot+Vector3(0,1.68,-.51),Vector3(.85,.31,.11),teal)
 	box(self,depot+Vector3(0,1.68,-.45),Vector3(.74,.21,.02),dark)
-	sign3(self,depot+Vector3(0,1.68,-.42),"$ 35   /   EA",.003,Color.AQUAMARINE)
+	price_sign = sign3(self,depot+Vector3(0,1.68,-.42),"$ 35   /   EA",.003,Color.AQUAMARINE)
 	var c = Vector3(3.4,0,3)
 	box(self,c+Vector3.UP*.12,Vector3(.88,.24,.76),dark)
 	box(self,c+Vector3.UP*.46,Vector3(.52,.76,.51),steel,true)
@@ -685,3 +721,303 @@ func overlay(layer):
 	dot.size = Vector2(4,4)
 	dot.color = Color.WHITE
 	dot.name = "Aim"
+func equipment(id,paint):
+	var h = spec[2]
+	var ivory := Color("e3dac0")
+	var red := Color("be3125")
+	var chrome := Color("939d9f")
+	var blue := Color("1463b9")
+	var dark := Color("11171d")
+	if id in [5,19]:
+		box(car,Vector3(0,1.01,1.34),Vector3(1.75,.06,1.61),dark)
+		for s in [-1,1]:
+			box(car,Vector3(s*.913,1.13,1.35),Vector3(.13,.33,1.69),paint)
+		box(car,Vector3(0,1.12,2.15),Vector3(1.83,.27,.11),paint)
+	if id in [10,11,13,14,19,22]:
+		var height = 2.21 if id in [10,14,19] else 1.93
+		var start = .51 if id==19 else -.04
+		box(car,Vector3(0,(height+1)/2,(start+2.22)/2),Vector3(1.93,height-1,2.22-start),paint)
+		box(car,Vector3(0,height,1.12),Vector3(1.99,.067,2.25),chrome)
+		for s in [-1,1]:
+			box(car,Vector3(s*.48,1.49,2.23),Vector3(.91,.88,.042),dark if id in [11,22] else paint)
+			box(car,Vector3(s*.11,1.42,2.27),Vector3(.046,.29,.038),chrome)
+			if id in [11,14,22]:
+				box(car,Vector3(s*.97,1.49,1.09),Vector3(.03,.58,1.86),dark)
+				for j in 9:
+					box(car,Vector3(s*.99,1.49,.28+j*.2),Vector3(.022,.53,.029),ivory if id==11 else chrome)
+		if id==10:
+			for size in [Vector3(.49,.13,.06),Vector3(.13,.49,.06)]:
+				box(car,Vector3(.49,1.59,2.28),size,red)
+		if id==14:
+			box(car,Vector3(0,2.32,.86),Vector3(1.24,.21,.78),ivory)
+		if id==19:
+			for j in 5:
+				box(car,Vector3(0,1.91+j*.052,.47),Vector3(1.4,.027,.09),dark)
+		if id==22:
+			sign3(car,Vector3(0,1.63,2.31),"X I I",.008,ivory)
+	if id in [1,4,16,18]:
+		for s in [-1,1]:
+			box(car,Vector3(s*.61,h+.064,.34),Vector3(.052,.08,1.63),chrome)
+		for z in [-.26,.94]:
+			box(car,Vector3(0,h+.11,z),Vector3(1.43,.055,.071),dark)
+	if id in [4,5,18]:
+		for s in [-1,1]:
+			box(car,Vector3(s*1.08,.31,0),Vector3(.18,.08,1.83),chrome)
+			rod(car,Vector3(s*.72,.32,-2.38),Vector3(s*.72,1.01,-2.38),.063,dark)
+		box(car,Vector3(0,.88,-2.38),Vector3(1.78,.08,.09),dark)
+	if id==4:
+		for r in [.39,.216]:
+			round_part(car,Vector3(0,1.18,2.31),r,.23 if r>.3 else .26,dark if r>.3 else chrome).rotation.x=PI/2
+	if id in [2,6,20]:
+		for s in [-1,1]:
+			box(car,Vector3(s*.6,1.134,1.97),Vector3(.04,.28,.13),dark)
+		box(car,Vector3(0,1.27,1.98),Vector3(2.05,.055,.24),dark if id==6 else paint).rotation.x=.13
+	if id in [6,20]:
+		for s in [-1,1]:
+			box(car,Vector3(s*.21,.932,-1.72),Vector3(.19,.024,.97),ivory).rotation.x=-.091
+			box(car,Vector3(s*.21,h+.026,.02),Vector3(.19,.022,.69),ivory)
+	if id in [7,8]:
+		for j in 15:
+			box(car,Vector3((j-7)*.052,.69,-2.304),Vector3(.028,.31,.042),chrome)
+		round_part(car,Vector3(0,.929,-2.1),.045,.19,chrome)
+		for s in [-1,1]:
+			box(car,Vector3(s*1.02,.74,0),Vector3(.03,.033,4),ivory)
+			if id==7:
+				for z in [-1.42,1.42]:
+					round_part(car,Vector3(s*1.038,.403,z),.471,.061,ivory,true)
+	if id in [9,10,18,21]:
+		var y = 2.325 if id==10 else h+.17
+		box(car,Vector3(0,y-.08,.09),Vector3(1.37,.082,.28),dark)
+		for s in [-1,1]:
+			box(car,Vector3(s*.365,y,.09),Vector3(.62,.116,.26),gold if id==18 else red if s<0 else blue,false,true)
+	if id in [9,10,12,13,14,16,18,20,22]:
+		for s in [-1,1]:
+			var stripe = {9:ivory,10:red,12:dark,13:gold,14:Color("806237"),16:Color("756451"),18:ivory,20:ivory,22:gold}[id]
+			box(car,Vector3(s*1.02,.76,0),Vector3(.028,.27,1.91),stripe)
+			if id==12:
+				for j in 12:
+					box(car,Vector3(s*1.04,.698+.128*(j%2),-.88+j*.16),Vector3(.023,.122,.152),ivory)
+			if id in [9,20]:
+				sign3(car,Vector3(s*1.045,.76,0),"POLICE" if id==9 else "27",.005,dark).rotation.y=s*PI/2
+	if id in [3,12,13]:
+		box(car,Vector3(0,h+.116,.1),Vector3(.78,.204,.28),gold if id==12 else ivory)
+		sign3(car,Vector3(0,h+.116,.25),{3:"CITY",12:"TAXI",13:"EXPRESS"}[id],.0038,dark)
+	if id==15:
+		var fumes := CPUParticles3D.new()
+		fumes.amount = 17
+		fumes.lifetime = 2
+		fumes.direction = Vector3.UP
+		fumes.gravity = Vector3(.1,.47,0)
+		fumes.initial_velocity_min = .32
+		fumes.initial_velocity_max = .67
+		fumes.spread = 18
+		var puff := SphereMesh.new()
+		puff.radial_segments = 8
+		puff.rings = 4
+		var soot := StandardMaterial3D.new()
+		soot.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		soot.albedo_color = Color(.08,.079,.07,.22)
+		puff.material = soot
+		fumes.mesh = puff
+		fumes.scale_amount_min = .26
+		fumes.scale_amount_max = .56
+		fumes.preprocess = 2
+		car.add_child(fumes)
+		fumes.position = Vector3(0,1,-1.65)
+		for j in 7:
+			box(car,Vector3((j-3)*.22,1.218,-.84),Vector3(.046,.66,.06),dark).rotation.x=.95
+	if id==16:
+		for j in 5:
+			box(car,Vector3(0,.6+j*.072,2.273),Vector3(1.78,.026,.013),Color("564939"))
+	if id==17:
+		for j in 6:
+			box(car,Vector3((j-3)*.23,.99,-1.69),Vector3(.228,.106,.94),paint).rotation.x=.73*sin(j*2.)
+	if id==21:
+		round_part(car,Vector3(0,2.08,.97),.04,.58,chrome)
+		round_part(car,Vector3(0,2.4,.97),.47,.098,ivory).rotation.x=.84
+	if id==23:
+		for j in 4:
+			box(car,Vector3(0,1.042+j*.069,1.61-j*.134),Vector3(1.69,.028,.06),Color("18b6b9"),false,true)
+		box(car,Vector3(0,.74,2.31),Vector3(.58,.21,.04),dark)
+		sign3(car,Vector3(0,.74,2.34),"00 : 00",.003,Color.CYAN)
+	for s in [-1,1]:
+		if id in [10,13,19]:
+			var label = {10:"EMS  04",13:"PARCEL   /   24",19:"−18 °C"}[id]
+			sign3(car,Vector3(s*.983,1.48,1.25),label,.0055,red if id==10 else ivory if id==13 else blue).rotation.y = s*PI/2
+			if id==10:
+				for size in [Vector3(.032,.4,.126),Vector3(.032,.126,.4)]:
+					box(car,Vector3(s*.984,1.51,.42),size,red)
+			if id==19:
+				for j in 7:
+					box(car,Vector3(s*.979,1.937,.65+j*.217),Vector3(.03,.25,.083),blue)
+		if id==8:
+			for z in [-.45,.75]:
+				rod(car,Vector3(s*.91,.97,z),Vector3(s*.8,1.51,z),.072,chrome)
+		if id==15:
+			for j in 7:
+				var ember = Color("ac4312") if j%3==0 else dark
+				box(car,Vector3(s*1.028,.57+j*.038,-.5+j*.163),Vector3(.032,.24,.075),ember,false,j%3==0).rotation.x=.73
+		if id==16:
+			for j in 19:
+				var height = .1+abs(sin(j*1.75))*.26
+				box(car,Vector3(s*1.047,.85-height*.5,j*.098-.89),Vector3(.024,height,.098),Color("897351"))
+		if id==17:
+			for j in 6:
+				box(car,Vector3(s*1.044,.59+j*.04,-.57),Vector3(.046,.035,.54),chrome).rotation.x=.12+j*.041
+			rod(car,Vector3(s*.88,1.035,-.7),Vector3(s*.77,1.3,-.4),.026,ivory)
+		if id==23:
+			sign3(car,Vector3(s*1.037,.715,0),"0 0   /   0 0",.005,Color.CYAN).rotation.y=s*PI/2
+
+const FLEET = preload("res://fleet.gd").CARS
+var first := 0
+var chassis_shape: BoxShape3D
+var length_factor := 1.0
+var spec: Array
+var module: Node3D
+var relic: Node3D
+var found := false
+var collection := {}
+var note := ""
+var note_time := 0.0
+var menu := Label.new()
+var cursor := 0
+var preview_eye := Camera3D.new()
+var price_sign: Label3D
+
+func build_module(id):
+	module = Node3D.new()
+	car.add_child(module)
+	module.position = Vector3(0,.735,-2.39*length_factor)
+	var alloy := Color("73817f")
+	var copper := Color("b06634")
+	box(module,Vector3.ZERO,Vector3(.65,.33,.22),ink)
+	var kind = id%6
+	for j in range(1+id/6):
+		box(module,Vector3(-.246+.155*j,.188,0),Vector3(.058,.056,.085),copper)
+	match kind:
+		0,1:
+			round_part(module,Vector3(0,0,-.13),.161,.09,alloy).rotation.x=PI/2
+			for j in 4:
+				box(module,Vector3(0,0,-.19),Vector3(.27,.037,.033),ink if kind==1 else copper).rotation.z=PI*j/4
+		2,3:
+			for j in 3:
+				round_part(module,Vector3(-.19+j*.19,0,-.125),.084,.14,copper if kind==2 else alloy).rotation.x=PI/2
+		4:
+			for j in 2:
+				box(module,Vector3(-.15+j*.3,0,-.133),Vector3(.228,.16,.049),gold,false,true)
+		5:
+			for j in 9:
+				box(module,Vector3(-.24+j*.06,0,-.135),Vector3(.032,.258,.056),alloy)
+	relic = Node3D.new()
+	car.add_child(relic)
+	relic.position = Vector3(0,1.19,2.36*length_factor)
+	box(relic,Vector3.ZERO,Vector3(.36,.21,.18),Color("996a38"))
+	box(relic,Vector3.UP*.091,Vector3(.38,.04,.19),gold,false,true)
+	box(relic,Vector3(0,0,.096),Vector3(.05,.08,.025),ink)
+	relic.hide()
+
+func salvage_module():
+	var part := RigidBody3D.new()
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(.67,.4,.35)
+	col.shape = shape
+	part.add_child(col)
+	part.mass = 5
+	part.position = Vector3(0,1,-2.76*length_factor)
+	part.set_meta("value",spec[6])
+	part.set_meta("title",spec[5])
+	add_child(part)
+	module.reparent(part,false)
+	module.position = Vector3.ZERO
+	module = null
+	loose.append(part)
+	pickup(part)
+	relic.show()
+	sound(460,.2)
+
+func discover():
+	found = true
+	collection[first+shift] = spec[7]
+	relic.hide()
+	note = "발견  ·  %s\n%s" % [spec[7],spec[8]]
+	note_time = 5
+	var id = first+shift
+	var effect := create_tween()
+	for i in range(2+id%3):
+		effect.tween_callback(sound.bind(52+id*7,.31))
+		effect.tween_property(eye,"fov",68.0-id%5,.12)
+		effect.tween_property(eye,"fov",75.0,.22)
+		effect.tween_interval(.1)
+	if id%3==0:
+		effect.parallel().tween_property(world,"fog_density",.17,.58)
+		effect.tween_property(world,"fog_density",.023,1.2)
+	elif id%3==1:
+		effect.parallel().tween_property(world,"tonemap_exposure",.18,.12)
+		effect.tween_property(world,"tonemap_exposure",[.91,1.05,1.18][shift],.71)
+	else:
+		effect.parallel().tween_property(eye,"rotation:z",.058,.35)
+		effect.tween_property(eye,"rotation:z",0.0,.7)
+
+func setup_menu(layer,font):
+	add_child(preview_eye)
+	preview_eye.position = Vector3(4.28,1.53,1.05)
+	preview_eye.look_at(Vector3(0,.92,0))
+	layer.add_child(menu)
+	menu.add_theme_font_override("font",font)
+	menu.add_theme_font_size_override("font_size",19)
+	menu.add_theme_stylebox_override("normal",hud.get_theme_stylebox("normal"))
+	menu.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu.hide()
+
+func choose(id):
+	cursor = posmod(id,FLEET.size())
+	first = cursor - cursor%3
+	shift = cursor%3
+	arrive()
+	menu.show()
+	preview_eye.current = true
+	hud.hide()
+	prompt.hide()
+	hud.get_parent().get_node("Aim").hide()
+	menu.text = "◀    %02d / 24    %s     ·     %d일차     ·     휠 $%d    /    %s $%d    ▶\n← → 차량     ↑ ↓ 근무일     Enter 선택 차량부터 시작     Tab 첫 차량으로 복귀" % [cursor+1,spec[0],1+int(first/3),spec[4],spec[5],spec[6]]
+	menu.text += "\n수집 %d / 24    ·    %s" % [collection.size(),collection.get(cursor,"미발견")]
+	menu.reset_size()
+	menu.position = Vector2((1280-menu.size.x)/2,568)
+
+func begin(id):
+	first = id-id%3
+	shift = id%3
+	cash = 0
+	menu.hide()
+	hud.show()
+	prompt.show()
+	hud.get_parent().get_node("Aim").show()
+	eye.current = true
+	player.position = Vector3(1.45,.05,7)
+	player.rotation.y = .22
+	eye.rotation.x = -.065
+	arrive()
+
+func browse(key):
+	if menu.visible:
+		match key:
+			KEY_LEFT: choose(cursor-1)
+			KEY_RIGHT: choose(cursor+1)
+			KEY_UP: choose(cursor-3)
+			KEY_DOWN: choose(cursor+3)
+			KEY_ENTER, KEY_KP_ENTER: begin(cursor)
+			KEY_ESCAPE, KEY_TAB: begin(0)
+		return true
+	var ended = state not in ["busy","work","knock"]
+	if key == KEY_N and ended:
+		begin((first+3)%24)
+		return true
+	if key == KEY_TAB:
+		if ended or (state=="work" and cash==0 and loose.is_empty() and module and sold==0):
+			choose(first+shift)
+		else:
+			note = "차량 선택은 근무 시작 전이나 종료 후에 가능합니다.  R  처음부터"
+			note_time = 2
+		return true
+	return false
