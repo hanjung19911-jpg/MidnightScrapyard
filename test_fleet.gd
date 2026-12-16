@@ -5,6 +5,8 @@ func _initialize():
 
 func run():
 	var game = load("res://yard.tscn").instantiate()
+	game.journal.folder = "user://test_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+	assert(DirAccess.make_dir_recursive_absolute(game.journal.folder) == OK)
 	root.add_child(game)
 	Engine.time_scale = 4
 	game.browse(KEY_TAB)
@@ -45,6 +47,12 @@ func run():
 		game.browse(KEY_N)
 		assert(game.first == (i-i%3+3)%24 and game.cash == 0)
 	assert(game.collection.size() == 24)
+	var check := preload("res://collection_store.gd").new()
+	check.folder = game.journal.folder
+	assert(check.sync() and check.items == game.collection)
+	for file in check.COPIES:
+		DirAccess.remove_absolute(check.folder.path_join(file))
+	DirAccess.remove_absolute(check.folder)
 	game.queue_free()
 	await create_timer(.5).timeout
 	print("PASS 24")

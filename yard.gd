@@ -47,6 +47,7 @@ func box(parent, pos, size, color, solid=false, glow=false, moving=false):
 	return m
 
 func _ready():
+	journal.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var env := WorldEnvironment.new()
 	env.environment = world
@@ -205,7 +206,10 @@ func _input(e):
 		match e.physical_keycode:
 			KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			KEY_F: light.visible = not light.visible
-			KEY_R: get_tree().reload_current_scene()
+			KEY_R:
+				if not journal.dirty or journal.sync():
+					get_tree().reload_current_scene()
+			KEY_F6: journal.sync()
 			KEY_E: interact()
 
 func _physics_process(_delta):
@@ -271,8 +275,11 @@ func _physics_process(_delta):
 	elif state == "busy":
 		tip = "…"
 	else:
-		tip = state+"\n근무 수입  $%d    /    N 다음 근무    ·    Tab 차량 선택    ·    R 초기화" % cash
+		tip = state+"\n근무 수입  $%d    /    N 다음 근무    ·    Tab 차량 선택    ·    R 근무 재시작" % cash
 	hud.text = "%02d일차   /   %s    $ %03d    ·    Tab 차량 선택\n%s     %d / 3     ·     부품 판매 %d개 (최소 2개)" % [int(first/3)+1,["18:40","21:15","00:03"][shift],cash,spec[0],shift+1,sold]
+	hud.text += "\n수집  %d / %d" % [collection.size(),FLEET.size()]
+	if journal.status:
+		hud.text += "\n" + journal.status
 	prompt.text = note if note_time > 0 and state == "work" else tip
 	prompt.reset_size()
 	prompt.position = (prompt.get_parent().get_viewport().get_visible_rect().size - prompt.size)*Vector2(.5,1) - Vector2(0,40)
@@ -292,6 +299,8 @@ func interact():
 	elif action in [6,7]:
 		release(2 if action == 7 else 0)
 	elif action == 5 and state == "knock":
+		journal.record(first+shift)
+		relic.hide()
 		sound(145,0.6)
 		state = "%s 발견\n%s" % [spec[7],spec[8]] if first else "트렁크에 내일 날짜의 근무일지가 있다.\n마지막 줄에 내 서명이 보인다."
 	elif action == 4 and state in ["work","knock"]:
@@ -876,7 +885,8 @@ var spec: Array
 var module: Node3D
 var relic: Node3D
 var found := false
-var collection := {}
+var journal := preload("res://collection_store.gd").new()
+var collection := journal.items
 var note := ""
 var note_time := 0.0
 var menu := Label.new()
@@ -938,7 +948,7 @@ func salvage_module():
 
 func discover():
 	found = true
-	collection[first+shift] = spec[7]
+	journal.record(first+shift)
 	relic.hide()
 	note = "발견  ·  %s\n%s" % [spec[7],spec[8]]
 	note_time = 5
@@ -982,6 +992,8 @@ func choose(id):
 	hud.get_parent().get_node("Aim").hide()
 	menu.text = "◀    %02d / 24    %s     ·     %d일차     ·     휠 $%d    /    %s $%d    ▶\n← → 차량     ↑ ↓ 근무일     Enter 선택 차량부터 시작     Tab 첫 차량으로 복귀" % [cursor+1,spec[0],1+int(first/3),spec[4],spec[5],spec[6]]
 	menu.text += "\n수집 %d / 24    ·    %s" % [collection.size(),collection.get(cursor,"미발견")]
+	if journal.status:
+		menu.text += "\n" + journal.status
 	menu.reset_size()
 	menu.position = Vector2((1280-menu.size.x)/2,568)
 
@@ -1002,6 +1014,9 @@ func begin(id):
 func browse(key):
 	if menu.visible:
 		match key:
+			KEY_F6:
+				journal.sync()
+				choose(cursor)
 			KEY_LEFT: choose(cursor-1)
 			KEY_RIGHT: choose(cursor+1)
 			KEY_UP: choose(cursor-3)
