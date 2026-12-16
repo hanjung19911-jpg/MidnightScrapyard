@@ -349,9 +349,9 @@ func portrait():
 	cam.fov=56
 	actor.show()
 	actor.rotation=Vector3.ZERO
-	actor.position=pos+Vector3(0,-1.74,-.62)
+	actor.position=pos+Vector3(0,-1.74,-.68)
 	beam.position=pos+Vector3(.31,-.22,-.14)
-	beam.light_energy=.52
+	beam.light_energy=.26
 	shade.color=Color(.06,.01,.01,.1)
 	cue(actor.position+Vector3.UP*1.74,1)
 
@@ -402,7 +402,7 @@ func tick(dt):
 				cue(actor.position,1)
 				stage=2
 				say("창문은 안쪽에서 잠겨 있다.")
-			cam.fov=56-10*smoothstep(1.19,1.58,time)
+			cam.fov=56-24*smoothstep(1.19,1.58,time)
 		3:
 			yard.press.position.y=3.4-.8*smoothstep(0.,1.2,time)
 			if stage==1 and time>1.16:
