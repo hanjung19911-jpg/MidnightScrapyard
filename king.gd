@@ -201,12 +201,24 @@ func go(p):
 	memo=""
 	show_page()
 
+var bay
+
 func show_page():
+	if is_instance_valid(bay):
+		remove_child(bay)
+		bay.queue_free()
+		bay=null
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	motor.stop()
 	rolling=false
 	for child in ui.get_children():
 		ui.remove_child(child)
 		child.queue_free()
+	if page==1 and donor>=0:
+		bay=preload("res://bay.gd").new()
+		bay.game=self
+		add_child(bay)
+		return
 	if page==3:
 		track()
 		return
@@ -321,47 +333,13 @@ func strip():
 		label("분해할 차량이 없습니다",335,274,610,57,26,Color.WHITE,true,1)
 		btn("경매장으로",433,361,414,62,go.bind(0),true)
 		return
-	var sprite=car(donor,37,528,735)
-	var coords=[
-		[Vector2(.835,.415),Vector2(.819,.785),Vector2(.613,.527),Vector2(.204,.65)],
-		[Vector2(.82,.411),Vector2(.825,.78),Vector2(.619,.508),Vector2(.261,.63)],
-		[Vector2(.81,.403),Vector2(.819,.759),Vector2(.598,.521),Vector2(.23,.581)]
-	]
-	for i in 4:
-		var pt=sprite.position+sprite.size*coords[donor][i]
-		if remaining[i]>0:
-			btn(str(i+1),pt.x-21,pt.y-21,42,42,detach.bind(i),true)
-		else:
-			panel(pt.x-14,pt.y-14,28,28,INK,14)
-			label("✓",pt.x-14,pt.y-14,28,28,16,GREEN,true,1)
-	board(812,108,437,422)
-	label("분해   /   "+NAMES[donor],837,126,391,48,26,GOLD,true)
-	for i in 4:
-		var y=185+i*81
-		icon(i,831,y,70)
-		label(str(i+1)+"   "+TYPES[i],911,y,160,70,19,Color.WHITE,true)
-		btn("분리하기" if remaining[i] else "보관 완료",1071,y+9,150,51,detach.bind(i),remaining[i]>0,remaining[i]>0)
-	deck(563)
-	label("부품은 내 차고에 보관됩니다",40,581,700,51,23,Color.WHITE,true)
-	label("네 부품을 모두 분리하면 차체를 고철로 판매할 수 있습니다.",40,636,720,44,17,SOFT)
-	btn("내 차고",771,605,167,65,go.bind(2))
-	btn("고철 판매   + $95",954,605,286,65,scrap,true,remaining.max()==0)
 
-func detach(i):
+func store_part(i):
 	if donor<0 or not remaining[i]: return
-	var g=remaining[i]
-	stock[i].append(g)
+	stock[i].append(remaining[i])
 	stock[i].sort()
 	remaining[i]=0
-	memo="%s 분리 완료    /    %s 등급    ·    매입가 $%d"%[TYPES[i],GRADES[g],value(i,g)]
 	save()
-	show_page()
-	var recovered=icon(i,320,300,155)
-	var lift=recovered.create_tween()
-	lift.tween_property(recovered,"position:y",188,.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	lift.tween_interval(.35)
-	lift.tween_property(recovered,"modulate:a",0,.25)
-	lift.tween_callback(recovered.queue_free)
 
 func scrap():
 	if donor<0 or remaining.max()!=0: return
@@ -438,6 +416,24 @@ func power():
 func weight():
 	return [780,1810,1390][chassis]+fitted[0]*19
 
+var rival_nodes={}
+var rival_wheels=[]
+var progress_me
+var progress_enemy
+var gap_label
+
+func race_car(id,front,bottom,scale_factor,spinners):
+	var w=scale_factor*[444.,534.,545.][id]
+	var sprite=car(id,front-w,bottom,w)
+	var ratio=w/CUT[id].size.x
+	var hubs=[[334,950,347,173],[341,1008,772,192],[296,1026,1161,187]][id]
+	for i in 2:
+		var center=sprite.position+(Vector2(hubs[i],hubs[2])-CUT[id].position)*ratio
+		var size=hubs[3]*ratio
+		var wheel=picture(PARTS,Rect2(694,58,505,515),center.x-size/2,center.y-size/2,size,size)
+		wheel.pivot_offset=Vector2.ONE*size/2
+		spinners.append(wheel)
+
 func track():
 	speed=0.
 	meters=0.
@@ -451,16 +447,19 @@ func track():
 		var scenery=picture(TRACK,Rect2(),1280*i,0,1280,720)
 		scenery.flip_h=i==1
 		road.append(scenery)
-	var w=[444.,534.,545.][chassis]
-	var sprite=car(chassis,119,546,w)
-	var ratio=w/CUT[chassis].size.x
-	var hubs=[[334,950,347,173],[341,1008,772,192],[296,1026,1161,187]][chassis]
-	for i in 2:
-		var center=sprite.position+(Vector2(hubs[i],hubs[2])-CUT[chassis].position)*ratio
-		var size=hubs[3]*ratio
-		var wheel=picture(PARTS,Rect2(694,58,505,515),center.x-size/2,center.y-size/2,size,size)
-		wheel.pivot_offset=Vector2.ONE*size/2
-		wheels.append(wheel)
+	rival_wheels.clear()
+	var start=ui.get_child_count()
+	race_car((chassis+2)%3,620,461,.79,rival_wheels)
+	rival_nodes={}
+	for j in range(start,ui.get_child_count()):
+		var item=ui.get_child(j)
+		rival_nodes[item]=item.position.x
+	race_car(chassis,620,572,1.,wheels)
+	panel(32,109,304,74,INK,3)
+	gap_label=label("라이벌    /    14.00초",47,114,277,31,17,PAPER,true)
+	panel(48,152,270,4,SOFT,0)
+	progress_enemy=panel(48,149,8,10,RUST,0)
+	progress_me=panel(48,161,8,10,GOLD,0)
 	panel(0,0,1280,88,INK,0)
 	panel(0,85,1280,4,GOLD,0)
 	label("400 M    /    드래그",32,15,320,56,23,GOLD,true)
@@ -530,6 +529,15 @@ func drive(dt,gas,brake):
 	speed=clampf(speed+dt*((acc if gas else -1.9)-.00046*speed*speed-(11 if brake else 0)),0,limit())
 	meters+=speed*dt
 	motor.pitch_scale=.65+speed/limit()*1.85
+	var rival_m=400.*pow(elapsed/14.,1.62)
+	var gap=meters-rival_m
+	progress_me.position.x=48+262*minf(1,meters/400.)
+	progress_enemy.position.x=48+262*minf(1,rival_m/400.)
+	gap_label.text="라이벌 완주   /   14.00초" if elapsed>=14 else "라이벌    /    %.1f m %s"%[abs(gap),"앞서는 중" if gap>=0 else "뒤처짐"]
+	for item in rival_nodes:
+		item.position.x=rival_nodes[item]-gap*14.
+	for wheel in rival_wheels:
+		wheel.rotation=rival_m/.33
 	for wheel in wheels:
 		wheel.rotation+=speed*dt/.33
 	for i in 2:

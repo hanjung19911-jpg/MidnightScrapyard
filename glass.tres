@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+[sub_resource type="Shader" id="1"]
+code = "shader_type spatial;
+render_mode cull_disabled;
+varying vec3 p;
+void vertex(){p=VERTEX;}
+void fragment(){
+ vec3 r=(INV_VIEW_MATRIX*vec4(reflect(-VIEW,NORMAL),0.)).xyz;
+ float sky=smoothstep(-.25,.55,r.y);
+ ALBEDO=mix(vec3(.006,.01,.014),vec3(.048,.092,.123),sky);
+ ROUGHNESS=.19;
+ METALLIC=.34;
+ EMISSION=vec3(.012,.024,.03)*sky+vec3(.12,.085,.045)*smoothstep(.985,.998,cos(13.*r.x))*smoothstep(.21,.26,r.y)*(1.-smoothstep(.26,.31,r.y));
+}"
+[resource]
+shader = SubResource("1")
